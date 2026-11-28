@@ -1,4 +1,4 @@
-"""Minimalist dark-mode Streamlit UI for SteamPlay Intelligence."""
+"""Minimalist dark-mode Streamlit UI for LaunchRadar."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.agent.graph import run_investigation
-from src.agent.schemas import CompetitorBenchmark, InvestigationReport, PlaytimeBucketStat
+from src.agent.schemas import InvestigationReport
 
 st.set_page_config(
     page_title="LaunchRadar",
@@ -35,81 +35,30 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-PREVIEW_REPORT = InvestigationReport(
-    feasibility_verdict="Moderate-High (Preview)",
-    competitors_found=42,
-    median_price_usd=19.99,
-    summary=(
-        "Preview mode: showing sample structure until Kaggle data is loaded. "
-        "Co-op Roguelikes show strong veteran retention (84%+ positive past 10h) "
-        "but suffer a steep <2h refund cliff driven by P2P co-op drops and controller issues."
-    ),
-    anomaly_note="Anomaly: <2h positive rate (46.0%) is 38.1 points lower than 10-30h veterans (84.1%).",
-    dos=[
-        "Price between $14.99 - $19.99 (highest review-to-volume sweet spot).",
-        "Support solo-viable scaling alongside 2-4 player co-op.",
-        "Focus on snappy 20-35 minute run loops.",
-    ],
-    donts=[
-        "Don't launch without mid-run reconnect for P2P co-op.",
-        "Don't lock basic controller rebinding or Steam Deck scaling.",
-        "Don't ship a sparse 2-biome endgame without meta-progression.",
-    ],
-    playtime_cliff=[
-        PlaytimeBucketStat(bucket="<2h", positive_pct=46.0, review_count=1840),
-        PlaytimeBucketStat(bucket="2-10h", positive_pct=78.2, review_count=4120),
-        PlaytimeBucketStat(bucket="10-30h", positive_pct=84.1, review_count=3650),
-        PlaytimeBucketStat(bucket="30h+", positive_pct=87.5, review_count=2290),
-    ],
-    competitors=[
-        CompetitorBenchmark(name="Risk of Rain 2", price_usd=24.99, total_reviews=215000, positive_pct=93.2, bayesian_pct=93.1),
-        CompetitorBenchmark(name="Gunfire Reborn", price_usd=19.99, total_reviews=88400, positive_pct=93.8, bayesian_pct=93.7),
-        CompetitorBenchmark(name="Roboquest", price_usd=24.99, total_reviews=14200, positive_pct=95.1, bayesian_pct=94.9),
-        CompetitorBenchmark(name="Ravenswatch", price_usd=24.99, total_reviews=8900, positive_pct=79.4, bayesian_pct=79.3),
-    ],
-    cited_quotes=[
-        "Co-op lobby drops every 15 minutes with no reconnect option. Refunded at 1.4h.",
-        "Great art, but controller prompts are broken and tutorial soft-locked.",
-    ],
-)
-
 st.title("LaunchRadar")
 st.caption("Market feasibility, playtime-cliff anomalies, and review root-cause analysis.")
 
 with st.container(border=True):
     query = st.text_input(
         "Investigation Prompt",
-        value="We want to build a $20 Co-op Roguelike. Is it feasible, and why do similar games fail?",
-        placeholder="Ask about a genre combo, pricing tier, or specific Steam game...",
+        placeholder="e.g. Can I combine Roguelike and Open World? What are the dos and don'ts?",
     )
-    col_btn, col_mode = st.columns([1, 3])
-    run_clicked = col_btn.button("Run Investigation", type="primary")
-    use_live = col_mode.checkbox("Use Live Agent (requires loaded data + API key)", value=False)
+    run_clicked = st.button("Run Investigation", type="primary")
 
 report: InvestigationReport | None = None
 trace_lines: list[str] = []
 
-if run_clicked and query:
-    if use_live:
+if run_clicked:
+    if not query.strip():
+        st.warning("Please enter a question first.")
+    else:
         with st.spinner("Investigating across Neo4j, DuckDB, and ChromaDB..."):
             try:
-                output = run_investigation(query)
+                output = run_investigation(query.strip())
                 report = output["report"]
                 trace_lines = output["trace"]
             except Exception as exc:
                 st.error(f"Agent error: {exc}")
-    else:
-        report = PREVIEW_REPORT
-        trace_lines = [
-            "1. [Neo4j]   find_niche_games(['Co-op', 'Roguelike']) -> 42 games",
-            "2. [DuckDB]  get_market_stats() -> median $19.99",
-            "3. [DuckDB]  get_playtime_cliff_stats() -> flagged <2h drop (46.0%)",
-            "4. [Chroma]  search_player_reviews(playtime_bucket='<2h', voted_up=False)",
-            "5. [Verify]  All cited metrics matched tool outputs.",
-        ]
-elif not use_live:
-    report = PREVIEW_REPORT
-    trace_lines = ["Preview mode active. Toggle 'Use Live Agent' after loading Kaggle data."]
 
 if report:
     if report.sample_size_warning:
