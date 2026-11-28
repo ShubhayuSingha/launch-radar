@@ -9,7 +9,7 @@ from src.agent.graph import run_investigation
 from src.agent.schemas import CompetitorBenchmark, InvestigationReport, PlaytimeBucketStat
 
 st.set_page_config(
-    page_title="SteamPlay Intelligence",
+    page_title="LaunchRadar",
     layout="wide",
 )
 
@@ -73,7 +73,7 @@ PREVIEW_REPORT = InvestigationReport(
     ],
 )
 
-st.title("SteamPlay Intelligence")
+st.title("LaunchRadar")
 st.caption("Market feasibility, playtime-cliff anomalies, and review root-cause analysis.")
 
 with st.container(border=True):

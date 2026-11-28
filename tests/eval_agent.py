@@ -1,4 +1,4 @@
-"""Automated end-to-end evaluation suite for the SteamPlay Intelligence agent."""
+"""Automated end-to-end evaluation suite for the LaunchRadar agent."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ EVAL_CASES = [
 
 
 def run_evals() -> None:
-    print("=== Running SteamPlay Intelligence Agent Evals ===\n")
+    print("=== Running LaunchRadar Agent Evals ===\n")
     passed = 0
 
     for case in EVAL_CASES:

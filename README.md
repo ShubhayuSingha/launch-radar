@@ -1,4 +1,4 @@
-# SteamPlay Intelligence (`codename-data`)
+# LaunchRadar (`codename-data`)
 
 An **Agentic AI & Hybrid Data Engineering** system that helps game studios and publishers evaluate market feasibility, detect playtime-cliff anomalies, and diagnose player sentiment from real Steam data.
 
@@ -18,7 +18,7 @@ Instead of a passive dashboard or a basic "chat with a PDF" bot, a **LangGraph**
 
 ```mermaid
 flowchart TD
-    UI["Streamlit Dark UI (src/app.py)"] -->|"Natural Language Query"| Agent["LangGraph Investigator (src/agent/graph.py)"]
+    UI["Streamlit Dark UI (src/app.py)"] -->|"Natural Language Query"| Agent["LaunchRadar Agent (src/agent/graph.py)"]
     Agent <-->|"Tool Calls (429 Retry + Model Fallback)"| Tools["Agent Toolkit (src/tools/market_tools.py)"]
 
     Tools -->|"Tag Networks & Studio Lineage"| Neo4j["Neo4j Aura (Graph DB)"]

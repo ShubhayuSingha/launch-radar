@@ -1,7 +1,7 @@
 [project]
 name = "codename-data"
 version = "0.1.0"
-description = "Agentic AI Steam Market & Playtime-Cliff Intelligence System (DuckDB + Neo4j + Chroma + LangGraph)"
+description = "LaunchRadar: Agentic AI Steam Market & Playtime-Cliff Intelligence (DuckDB + Neo4j + Chroma + LangGraph)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
