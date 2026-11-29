@@ -13,9 +13,9 @@ st.set_page_config(page_title="LaunchRadar", layout="wide")
 st.markdown(
     """
     <style>
-        [data-testid="stToolbar"], #MainMenu, footer { display: none; }
+        [data-testid="stHeader"], [data-testid="stToolbar"], #MainMenu, footer { display: none; }
         .block-container {
-            padding-top: 1.2rem;
+            padding-top: 1.5rem;
             padding-bottom: 1.2rem;
             max-width: 1400px;
         }
