@@ -65,12 +65,12 @@ def get_studio_catalog(studio_name: str) -> str:
 
 
 @tool
-def find_game(name: str) -> str:
-    """Search for a specific game by name in DuckDB."""
+def find_game(name: str, limit: int = 10) -> str:
+    """Search for a game or franchise by name in DuckDB (returns up to `limit` matches)."""
     conn = get_connection()
     try:
         init_schema(conn)
-        matches = find_game_by_name(conn, name=name)
+        matches = find_game_by_name(conn, name=name, limit=limit)
         return _json({"query": name, "matches": matches})
     finally:
         conn.close()
@@ -118,11 +118,10 @@ def search_player_reviews(
     query: str,
     app_ids: list[int] | None = None,
     voted_up: bool | None = None,
-    playtime_bucket: str | None = None,
     n_results: int = 10,
 ) -> str:
-    """Search cleaned Steam reviews in ChromaDB with diversity filtering.
-    playtime_bucket can be '<2h', '2-10h', '10-30h', or '30h+'."""
+    """Search cleaned Steam reviews in ChromaDB with diversity & helpfulness filtering.
+    Filter by `app_ids` and `voted_up` (True for positive, False for negative)."""
     try:
         collection = get_collection()
         results = search_reviews(
@@ -130,7 +129,6 @@ def search_player_reviews(
             query=query,
             app_ids=app_ids,
             voted_up=voted_up,
-            playtime_bucket=playtime_bucket,
             n_results=n_results,
         )
         return _json({"count": len(results), "reviews": results})

@@ -59,7 +59,7 @@ def init_schema(conn: duckdb.DuckDBPyConnection) -> None:
 def find_game_by_name(
     conn: duckdb.DuckDBPyConnection,
     name: str,
-    limit: int = 5,
+    limit: int = 10,
 ) -> list[dict[str, Any]]:
     """Search games by partial case-insensitive name, ranked by review volume."""
     rows = conn.execute(

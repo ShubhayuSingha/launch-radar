@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from pydantic import BaseModel, Field
 
 
@@ -34,14 +36,24 @@ class InvestigationReport(BaseModel):
     donts: list[str] = Field(default_factory=list, description="3-5 concrete Don't warnings.")
     playtime_cliff: list[PlaytimeBucketStat] = Field(default_factory=list)
     competitors: list[CompetitorBenchmark] = Field(default_factory=list)
-    cited_quotes: list[str] = Field(
+    positive_quotes: list[str] = Field(
         default_factory=list,
-        description="Exact short quotes from player reviews returned by tools.",
+        description="1-3 substantive positive player quotes from tool outputs.",
+    )
+    negative_quotes: list[str] = Field(
+        default_factory=list,
+        description="1-3 substantive negative player quotes from tool outputs.",
     )
     sample_size_warning: str = Field(
         default="",
         description="Explicit warning if sample size is small (<20 reviews or <10 games).",
     )
+
+
+def _strip_game_prefix(quote: str) -> str:
+    """Remove optional '[Game Name] ' prefix before checking verbatim grounding."""
+    cleaned = re.sub(r"^\[[^\]]+\]\s*", "", quote.strip())
+    return cleaned.strip('"').strip("'")
 
 
 def verify_report_grounding(
@@ -56,8 +68,8 @@ def verify_report_grounding(
         if comp.name.lower() not in corpus:
             issues.append(f"Cited competitor '{comp.name}' was not found in tool outputs.")
 
-    for quote in report.cited_quotes:
-        snippet = quote.strip().strip('"').strip("'")[:35].lower()
+    for quote in [*report.positive_quotes, *report.negative_quotes]:
+        snippet = _strip_game_prefix(quote)[:35].lower()
         if snippet and snippet not in corpus:
             issues.append(f"Cited quote starting with '{snippet}' was not found in tool outputs.")
 

@@ -37,7 +37,8 @@ def test_verify_report_grounding_passes_for_valid_citations():
                 bayesian_pct=97.9,
             )
         ],
-        cited_quotes=["Combat is tight and super responsive."],
+        positive_quotes=["[Hades] Combat is tight and super responsive."],
+        negative_quotes=[],
     )
     tool_outputs = '{"name": "Hades", "text": "Combat is tight and super responsive."}'
     assert verify_report_grounding(report, tool_outputs) == []
@@ -57,7 +58,7 @@ def test_verify_report_grounding_catches_hallucinations():
                 bayesian_pct=78.0,
             )
         ],
-        cited_quotes=["This quote never existed in any review."],
+        negative_quotes=["This quote never existed in any review."],
     )
     issues = verify_report_grounding(report, '{"name": "Hades"}')
     assert len(issues) == 2

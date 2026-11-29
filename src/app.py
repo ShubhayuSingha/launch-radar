@@ -56,15 +56,18 @@ with h_right:
         unsafe_allow_html=True,
     )
 
-# Single-line search bar + Run + Help
-s_col, b_col, help_col = st.columns([6, 1, 0.8])
-query_input = s_col.text_input(
-    "Prompt",
-    value=st.session_state.query_text,
-    placeholder="Ask about a genre combo, pricing tier, or specific Steam game...",
-    label_visibility="collapsed",
-)
-run_clicked = b_col.button("Run", type="primary", use_container_width=True)
+# Single-line search form (Enter OR clicking Run submits) + Help
+form_col, help_col = st.columns([7, 0.8])
+with form_col:
+    with st.form("search_form", border=False):
+        s_col, b_col = st.columns([6, 1])
+        query_input = s_col.text_input(
+            "Prompt",
+            value=st.session_state.query_text,
+            placeholder="Ask about a genre combo, pricing tier, or specific Steam game...",
+            label_visibility="collapsed",
+        )
+        run_clicked = b_col.form_submit_button("Run", type="primary", use_container_width=True)
 with help_col:
     with st.popover("Help", use_container_width=True):
         st.markdown("**How to Use LaunchRadar**")
@@ -113,17 +116,33 @@ if output and output.get("report"):
     with r1_left:
         with st.container(border=True):
             k1, k2, k3, k4 = st.columns(4)
-            k1.metric("Verdict", report.feasibility_verdict)
-            k2.metric("Competitors", str(report.competitors_found))
+            k1.metric(
+                "Verdict",
+                report.feasibility_verdict,
+                help="Overall market feasibility or diagnostic signal based on competitor ratings, retention, and sample size.",
+            )
+            k2.metric(
+                "Competitors",
+                str(report.competitors_found),
+                help="Number of matching Steam games found in Neo4j/DuckDB for this query.",
+            )
             k3.metric(
                 "Median Price",
                 f"${report.median_price_usd:.2f}" if report.median_price_usd is not None else "N/A",
+                help="Median USD launch/store price across matching games in DuckDB.",
             )
             early = next((b for b in report.playtime_cliff if b.bucket == "<2h"), None)
-            k4.metric("<2h Positive", f"{early.positive_pct}%" if early else "N/A")
+            k4.metric(
+                "<2h Positive",
+                f"{early.positive_pct}%" if early else "N/A",
+                help="Positive recommendation rate for reviews written within Steam's 2-hour refund window.",
+            )
 
             st.divider()
-            st.markdown("**Executive Summary**")
+            st.markdown(
+                "**Executive Summary**",
+                help="High-level synthesis grounded in Neo4j, DuckDB, ChromaDB, and Steam API outputs.",
+            )
             st.write(report.summary)
             if issues:
                 st.caption(f"Grounding warnings: {len(issues)}")
@@ -132,7 +151,10 @@ if output and output.get("report"):
 
     with r1_right:
         with st.container(border=True):
-            st.markdown("**Playtime Cliff (Positive % by Hours Played)**")
+            st.markdown(
+                "**Playtime Cliff (Positive % by Hours Played)**",
+                help="Compares positive % across <2h (refund window), 2-10h, 10-30h, and 30h+ (veterans). Labels show % and (review count).",
+            )
             if report.playtime_cliff:
                 colors = [
                     "#f85149" if b.positive_pct < 60 else "#58a6ff" if b.positive_pct < 80 else "#3fb950"
@@ -169,23 +191,52 @@ if output and output.get("report"):
         with st.container(border=True):
             do_col, dont_col = st.columns(2)
             with do_col:
-                st.markdown("**Do**")
+                st.markdown(
+                    "**Do**",
+                    help="Recommended product, pricing, or engineering actions backed by the data.",
+                )
                 for item in report.dos:
                     st.markdown(f"- {item}")
             with dont_col:
-                st.markdown("**Don't**")
+                st.markdown(
+                    "**Don't**",
+                    help="Pitfalls, bugs, or retention traps observed in competitor failures.",
+                )
                 for item in report.donts:
                     st.markdown(f"- {item}")
 
-            if report.cited_quotes:
+            pos_quotes = getattr(report, "positive_quotes", [])
+            neg_quotes = getattr(report, "negative_quotes", [])
+            if pos_quotes or neg_quotes:
                 st.divider()
-                st.markdown("**Cited Player Quotes**")
-                for q in report.cited_quotes:
-                    st.markdown(f"> *\"{q}\"*")
+                pos_col, neg_col = st.columns(2)
+                with pos_col:
+                    st.markdown(
+                        "**Positive Quotes**",
+                        help="Substantive positive Steam reviews retrieved from ChromaDB (joke/meme reviews filtered).",
+                    )
+                    if pos_quotes:
+                        for q in pos_quotes:
+                            st.markdown(f"> *\"{q}\"*")
+                    else:
+                        st.caption("No substantive positive quotes retrieved.")
+                with neg_col:
+                    st.markdown(
+                        "**Negative Quotes**",
+                        help="Substantive negative Steam reviews retrieved from ChromaDB (joke/meme reviews filtered).",
+                    )
+                    if neg_quotes:
+                        for q in neg_quotes:
+                            st.markdown(f"> *\"{q}\"*")
+                    else:
+                        st.caption("No substantive negative quotes retrieved.")
 
     with r2_right:
         with st.container(border=True):
-            st.markdown("**Competitor Benchmarks**")
+            st.markdown(
+                "**Competitor Benchmarks**",
+                help="Top matching Steam games ranked by Bayesian confidence score.",
+            )
             if report.competitors:
                 rows = [
                     {
@@ -197,9 +248,26 @@ if output and output.get("report"):
                     }
                     for c in report.competitors
                 ]
-                st.dataframe(rows, use_container_width=True, hide_index=True, height=210)
+                st.dataframe(
+                    rows,
+                    use_container_width=True,
+                    hide_index=True,
+                    height=210,
+                    column_config={
+                        "Pos %": st.column_config.NumberColumn(
+                            "Pos %",
+                            help="Raw percentage of positive Steam recommendations.",
+                            format="%.1f%%",
+                        ),
+                        "Bayes %": st.column_config.NumberColumn(
+                            "Bayes %",
+                            help="Bayesian-smoothed score (prior: 50 reviews @ 70%) so tiny games don't outrank major hits.",
+                            format="%.1f%%",
+                        ),
+                    },
+                )
             else:
                 st.info("No competitor table returned.")
 
-            with st.expander("Agent Execution Trace"):
+            with st.expander("Agent Execution Trace", expanded=True):
                 st.code("\n".join(trace_lines), language="text")

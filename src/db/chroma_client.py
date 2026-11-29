@@ -88,12 +88,23 @@ def search_reviews(
     docs = (raw.get("documents") or [[]])[0]
     metas = (raw.get("metadatas") or [[]])[0]
 
+    # Prefer helpful, substantive reviews over 0-vote short joke/meme candidates
+    candidates = sorted(
+        zip(docs, metas),
+        key=lambda item: (
+            int(item[1].get("votes_up", 0)) > 0,
+            int(item[1].get("votes_up", 0)),
+            len(item[0]) >= 80,
+        ),
+        reverse=True,
+    )
+
     # Diversity filter: cap repeats per app_id and skip near-identical prefixes
     results: list[dict[str, Any]] = []
     per_app_counts: dict[int, int] = {}
     seen_prefixes: set[str] = set()
 
-    for doc, meta in zip(docs, metas):
+    for doc, meta in candidates:
         prefix = doc[:60].lower().strip()
         app_id = int(meta.get("app_id", 0))
         if prefix in seen_prefixes:
