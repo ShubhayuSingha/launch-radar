@@ -83,13 +83,10 @@ with help_col:
             "- **Do / Don't & Cited Quotes:** Actionable guidance backed by real player reviews.\n"
             "- **Agent Execution Trace:** Exact tool calls made and **Grounding Verification** status."
         )
-        st.markdown("**Example Prompts**")
-        st.code(
-            "Can I combine Roguelike and Open World? What are the dos and don'ts?\n"
-            "Analyze Call of Duty (app_id 1938090): check playtime cliff and sentiment drops.\n"
-            "Analyze Hades II (app_id 1145350) using live Steam data and compare to Hades.",
-            language="text",
-        )
+        st.markdown("**Example Prompts (1 per run)**")
+        st.code("Can I combine Roguelike and Open World? What are the dos and don'ts?", language="text")
+        st.code("Analyze Call of Duty (app_id 1938090): check playtime cliff and sentiment drops.", language="text")
+        st.code("Analyze Hades II (app_id 1145350) using live Steam data and compare to Hades.", language="text")
 
 active_query = query_input.strip() if run_clicked else None
 
