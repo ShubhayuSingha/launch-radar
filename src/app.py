@@ -7,8 +7,18 @@ import streamlit as st
 
 from src.agent.graph import run_investigation
 from src.agent.schemas import InvestigationReport
+from src.db.bootstrap import ensure_processed_data
 
 st.set_page_config(page_title="LaunchRadar", layout="wide")
+
+
+@st.cache_resource
+def _init_data() -> bool:
+    ensure_processed_data()
+    return True
+
+
+_init_data()
 
 st.markdown(
     """
