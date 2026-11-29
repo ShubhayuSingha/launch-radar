@@ -1,4 +1,4 @@
-"""Minimalist dark-mode Streamlit UI for LaunchRadar."""
+"""Minimalist dark-mode Bento Grid UI for LaunchRadar."""
 
 from __future__ import annotations
 
@@ -8,14 +8,17 @@ import streamlit as st
 from src.agent.graph import run_investigation
 from src.agent.schemas import InvestigationReport
 
-st.set_page_config(
-    page_title="LaunchRadar",
-    layout="wide",
-)
+st.set_page_config(page_title="LaunchRadar", layout="wide")
 
 st.markdown(
     """
     <style>
+        [data-testid="stToolbar"], #MainMenu, footer { display: none; }
+        .block-container {
+            padding-top: 1.2rem;
+            padding-bottom: 1.2rem;
+            max-width: 1400px;
+        }
         .stApp {
             background-color: #0d1117;
             color: #e6edf3;
@@ -26,68 +29,111 @@ st.markdown(
             border-color: #30363d;
             border-radius: 6px;
         }
-        h1, h2, h3 {
+        h1, h2, h3, h4 {
             color: #f0f6fc;
             font-weight: 600;
+            margin-top: 0;
         }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-st.title("LaunchRadar")
-st.caption("Market feasibility, playtime-cliff anomalies, and review root-cause analysis.")
+PRESETS = {
+    "Co-op Roguelike": "We want to build a $20 Co-op Roguelike. Is it feasible, and why do similar games fail?",
+    "Call of Duty Drops": "Analyze Call of Duty (app_id 1938090): check its playtime cliff, monthly sentiment drops, recent patch notes/news, and what players complain about.",
+    "Hades II Live": "Analyze Hades II (app_id 1145350) using live Steam data and recent patch notes, and compare it to Hades.",
+}
 
-with st.container(border=True):
-    query = st.text_input(
-        "Investigation Prompt",
-        placeholder="e.g. Can I combine Roguelike and Open World? What are the dos and don'ts?",
+if "query_text" not in st.session_state:
+    st.session_state.query_text = ""
+if "last_output" not in st.session_state:
+    st.session_state.last_output = None
+
+# Slim header
+h_left, h_right = st.columns([3, 2])
+with h_left:
+    st.markdown("### LaunchRadar &nbsp;·&nbsp; <span style='color:#8b949e;font-size:0.85rem;font-weight:400;'>Steam Market, Playtime-Cliff & Sentiment Agent</span>", unsafe_allow_html=True)
+with h_right:
+    st.markdown(
+        "<div style='text-align:right;color:#8b949e;font-size:0.8rem;padding-top:6px;'>"
+        "Neo4j Aura (2k games) &nbsp;|&nbsp; DuckDB (60k playtime rows) &nbsp;|&nbsp; ChromaDB (8k reviews)"
+        "</div>",
+        unsafe_allow_html=True,
     )
-    run_clicked = st.button("Run Investigation", type="primary")
 
-report: InvestigationReport | None = None
-trace_lines: list[str] = []
+# Single-line search bar + preset triggers
+s_col, b_col = st.columns([6, 1])
+query_input = s_col.text_input(
+    "Prompt",
+    value=st.session_state.query_text,
+    placeholder="Ask about a genre combo, pricing tier, or specific Steam game...",
+    label_visibility="collapsed",
+)
+run_clicked = b_col.button("Run", type="primary", use_container_width=True)
 
-if run_clicked:
-    if not query.strip():
-        st.warning("Please enter a question first.")
-    else:
-        with st.spinner("Investigating across Neo4j, DuckDB, and ChromaDB..."):
-            try:
-                output = run_investigation(query.strip())
-                report = output["report"]
-                trace_lines = output["trace"]
-            except Exception as exc:
-                st.error(f"Agent error: {exc}")
+p_cols = st.columns([1.2, 1.3, 1.1, 4])
+triggered_preset = None
+for idx, (label, prompt) in enumerate(PRESETS.items()):
+    if p_cols[idx].button(label, use_container_width=True):
+        triggered_preset = prompt
 
-if report:
+active_query = triggered_preset or (query_input.strip() if run_clicked else None)
+
+if active_query:
+    st.session_state.query_text = active_query
+    with st.spinner("Running LaunchRadar agent (Neo4j -> DuckDB -> ChromaDB)..."):
+        try:
+            st.session_state.last_output = run_investigation(active_query)
+        except Exception as exc:
+            st.error(f"Agent error: {exc}")
+
+output = st.session_state.last_output
+if output and output.get("report"):
+    report: InvestigationReport = output["report"]
+    trace_lines: list[str] = output.get("trace", [])
+    issues: list[str] = output.get("verification_issues", [])
+
     if report.sample_size_warning:
         st.warning(report.sample_size_warning)
 
-    with st.container(border=True):
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Feasibility", report.feasibility_verdict)
-        c2.metric("Competitors Found", str(report.competitors_found))
-        c3.metric(
-            "Median Price",
-            f"${report.median_price_usd:.2f}" if report.median_price_usd is not None else "N/A",
-        )
-        early = next((b for b in report.playtime_cliff if b.bucket == "<2h"), None)
-        c4.metric("Early (<2h) Positive", f"{early.positive_pct}%" if early else "N/A")
-        st.write(report.summary)
+    # Row 1: KPIs + Summary (Left) | Playtime Cliff Chart (Right)
+    r1_left, r1_right = st.columns([1.15, 1])
 
-    col_left, col_right = st.columns([1.1, 1])
-
-    with col_left:
+    with r1_left:
         with st.container(border=True):
-            st.subheader("Playtime Cliff")
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Verdict", report.feasibility_verdict)
+            k2.metric("Competitors", str(report.competitors_found))
+            k3.metric(
+                "Median Price",
+                f"${report.median_price_usd:.2f}" if report.median_price_usd is not None else "N/A",
+            )
+            early = next((b for b in report.playtime_cliff if b.bucket == "<2h"), None)
+            k4.metric("<2h Positive", f"{early.positive_pct}%" if early else "N/A")
+
+            st.divider()
+            st.markdown("**Executive Summary**")
+            st.write(report.summary)
+            if issues:
+                st.caption(f"Grounding warnings: {len(issues)}")
+            else:
+                st.caption("Grounding verified: all cited competitors and quotes matched tool outputs.")
+
+    with r1_right:
+        with st.container(border=True):
+            st.markdown("**Playtime Cliff (Positive % by Hours Played)**")
             if report.playtime_cliff:
+                colors = [
+                    "#f85149" if b.positive_pct < 60 else "#58a6ff" if b.positive_pct < 80 else "#3fb950"
+                    for b in report.playtime_cliff
+                ]
                 fig = go.Figure(
                     go.Bar(
                         x=[b.bucket for b in report.playtime_cliff],
                         y=[b.positive_pct for b in report.playtime_cliff],
-                        marker_color="#58a6ff",
-                        text=[f"{b.positive_pct}%" for b in report.playtime_cliff],
+                        marker_color=colors,
+                        text=[f"{b.positive_pct}% ({b.review_count})" for b in report.playtime_cliff],
                         textposition="outside",
                     )
                 )
@@ -95,10 +141,10 @@ if report:
                     template="plotly_dark",
                     paper_bgcolor="#161b22",
                     plot_bgcolor="#161b22",
-                    yaxis=dict(range=[0, 105], title="Positive %", gridcolor="#21262d"),
-                    xaxis=dict(title="Playtime at Review"),
-                    margin=dict(l=20, r=20, t=20, b=20),
-                    height=300,
+                    yaxis=dict(range=[0, 112], title="Positive %", gridcolor="#21262d"),
+                    xaxis=dict(title=None),
+                    margin=dict(l=10, r=10, t=10, b=10),
+                    height=230,
                 )
                 st.plotly_chart(fig, use_container_width=True)
             else:
@@ -106,41 +152,44 @@ if report:
             if report.anomaly_note:
                 st.caption(report.anomaly_note)
 
-    with col_right:
+    # Row 2: Do's & Don'ts + Quotes (Left) | Competitor Table + Trace (Right)
+    r2_left, r2_right = st.columns([1.15, 1])
+
+    with r2_left:
         with st.container(border=True):
-            st.subheader("Top Competitors")
+            do_col, dont_col = st.columns(2)
+            with do_col:
+                st.markdown("**Do**")
+                for item in report.dos:
+                    st.markdown(f"- {item}")
+            with dont_col:
+                st.markdown("**Don't**")
+                for item in report.donts:
+                    st.markdown(f"- {item}")
+
+            if report.cited_quotes:
+                st.divider()
+                st.markdown("**Cited Player Quotes**")
+                for q in report.cited_quotes:
+                    st.markdown(f"> *\"{q}\"*")
+
+    with r2_right:
+        with st.container(border=True):
+            st.markdown("**Competitor Benchmarks**")
             if report.competitors:
                 rows = [
                     {
                         "Game": c.name,
-                        "Price ($)": c.price_usd,
+                        "Price": f"${c.price_usd:.2f}",
                         "Reviews": c.total_reviews,
-                        "Positive %": c.positive_pct,
-                        "Bayesian %": c.bayesian_pct,
+                        "Pos %": c.positive_pct,
+                        "Bayes %": c.bayesian_pct,
                     }
                     for c in report.competitors
                 ]
-                st.dataframe(rows, use_container_width=True, hide_index=True, height=300)
+                st.dataframe(rows, use_container_width=True, hide_index=True, height=210)
             else:
                 st.info("No competitor table returned.")
 
-    with st.container(border=True):
-        st.subheader("Strategy Report")
-        do_col, dont_col = st.columns(2)
-        with do_col:
-            st.markdown("**Do**")
-            for item in report.dos:
-                st.markdown(f"- {item}")
-        with dont_col:
-            st.markdown("**Don't**")
-            for item in report.donts:
-                st.markdown(f"- {item}")
-
-        if report.cited_quotes:
-            st.divider()
-            st.markdown("**Cited Player Quotes**")
-            for q in report.cited_quotes:
-                st.markdown(f"> *\"{q}\"*")
-
-    with st.expander("Agent Execution Trace"):
-        st.code("\n".join(trace_lines), language="text")
+            with st.expander("Agent Execution Trace"):
+                st.code("\n".join(trace_lines), language="text")
