@@ -14,6 +14,7 @@ from src.ingest.clean_kaggle import (
     parse_list_field,
     parse_price,
     transform_games_df,
+    transform_recommendations_df,
 )
 
 
@@ -98,3 +99,32 @@ def test_duckdb_playtime_cliff_and_monthly_drops(tmp_path):
     assert len(shifts["sharp_drops"]) == 1
     assert shifts["sharp_drops"][0]["month"] == "2024-10"
     conn.close()
+
+
+def test_transform_recommendations_df_maps_hours_and_dates():
+    raw = pd.DataFrame(
+        [
+            {
+                "app_id": 271590,
+                "helpful": 4,
+                "date": "2022-10-14",
+                "is_recommended": False,
+                "hours": 3.8,
+                "review_id": 131,
+            },
+            {
+                "app_id": 271590,
+                "helpful": 10,
+                "date": "2023-01-05",
+                "is_recommended": True,
+                "hours": 45.2,
+                "review_id": 132,
+            },
+        ]
+    )
+    clean = transform_recommendations_df(raw, valid_app_ids={271590})
+    assert len(clean) == 2
+    assert clean.iloc[0]["playtime_bucket"] == "2-10h"
+    assert clean.iloc[1]["playtime_bucket"] == "30h+"
+    assert clean.iloc[0]["created_date"] == "2022-10-14"
+    assert bool(clean.iloc[0]["voted_up"]) is False

@@ -203,6 +203,46 @@ def transform_reviews_df(
     return df.head(max_reviews).reset_index(drop=True)
 
 
+def transform_recommendations_df(
+    raw_df: pd.DataFrame,
+    valid_app_ids: set[int] | None = None,
+) -> pd.DataFrame:
+    """Clean Steam recommendations.csv (hours + date + is_recommended) for DuckDB."""
+    df = raw_df.copy()
+    df.columns = [c.strip().lower().replace(" ", "_") for c in df.columns]
+
+    df = df.dropna(subset=["app_id", "hours"])
+    df["app_id"] = pd.to_numeric(df["app_id"], errors="coerce")
+    df = df.dropna(subset=["app_id"])
+    df["app_id"] = df["app_id"].astype(int)
+    if valid_app_ids:
+        df = df[df["app_id"].isin(valid_app_ids)]
+
+    if df.empty:
+        return df
+
+    rec_ids = df["review_id"] if "review_id" in df.columns else df.index
+    df["recommendation_id"] = "rec_" + rec_ids.astype(str)
+    df["review_text"] = ""
+    df["voted_up"] = df["is_recommended"].astype(bool)
+    df["votes_up"] = pd.to_numeric(df.get("helpful", 0), errors="coerce").fillna(0).astype(int)
+    df["playtime_hours"] = pd.to_numeric(df["hours"], errors="coerce").fillna(0.0).round(2)
+    df["playtime_bucket"] = df["playtime_hours"].apply(classify_playtime_bucket)
+    df["created_date"] = df["date"].fillna("").astype(str).str[:10]
+    return df[
+        [
+            "recommendation_id",
+            "app_id",
+            "review_text",
+            "voted_up",
+            "votes_up",
+            "playtime_hours",
+            "playtime_bucket",
+            "created_date",
+        ]
+    ].reset_index(drop=True)
+
+
 def _read_steam_games_csv(games_csv: Path) -> pd.DataFrame:
     """Read games.csv, handling the known missing-comma header bug ('DiscountDLC count')."""
     with open(games_csv, encoding="utf-8", errors="replace") as f:
@@ -217,8 +257,10 @@ def _read_steam_games_csv(games_csv: Path) -> pd.DataFrame:
 def run_etl(
     games_csv: Path,
     reviews_csv: Path | None = None,
+    recommendations_csv: Path | None = None,
     max_games: int = 5000,
     max_reviews: int = 30000,
+    max_recommendations: int = 60000,
     load_neo4j: bool = True,
     load_chroma: bool = True,
 ) -> None:
@@ -326,10 +368,46 @@ def run_etl(
             conn.execute("INSERT OR REPLACE INTO reviews SELECT * FROM reviews_df")
             print("[ETL] Loaded reviews into DuckDB.")
 
-            if load_chroma:
-                collection = get_collection()
-                count = upsert_reviews(collection, clean_reviews[rev_cols].to_dict("records"))
-                print(f"[ETL] Indexed {count} reviews into ChromaDB.")
+        if load_chroma and len(clean_reviews) > 0:
+            collection = get_collection()
+            count = upsert_reviews(collection, clean_reviews[rev_cols].to_dict("records"))
+            print(f"[ETL] Indexed {count} reviews into ChromaDB.")
+
+    # 4. Load Recommendations (hours + date -> DuckDB reviews table for Playtime Cliffs)
+    if recommendations_csv and recommendations_csv.exists():
+        print(f"[ETL] Streaming recommendations CSV: {recommendations_csv}")
+        valid_ids = set(clean_games["app_id"].tolist())
+        rec_chunks: list[pd.DataFrame] = []
+        per_game_rec_counts: dict[int, int] = {}
+        total_recs = 0
+        max_per_game_rec = 50
+
+        for chunk in pd.read_csv(recommendations_csv, chunksize=200000, low_memory=False):
+            cleaned = transform_recommendations_df(chunk, valid_app_ids=valid_ids)
+            if cleaned.empty:
+                continue
+            keep_idx = []
+            for idx, aid in zip(cleaned.index, cleaned["app_id"].tolist()):
+                if per_game_rec_counts.get(aid, 0) < max_per_game_rec:
+                    per_game_rec_counts[aid] = per_game_rec_counts.get(aid, 0) + 1
+                    keep_idx.append(idx)
+                    total_recs += 1
+                    if total_recs >= max_recommendations:
+                        break
+            if keep_idx:
+                rec_chunks.append(cleaned.loc[keep_idx])
+            if total_recs >= max_recommendations:
+                break
+
+        if rec_chunks:
+            all_recs = pd.concat(rec_chunks, ignore_index=True)
+            conn.execute("DELETE FROM reviews")
+            conn.register("recs_df", all_recs)
+            conn.execute("INSERT OR REPLACE INTO reviews SELECT * FROM recs_df")
+            print(
+                f"[ETL] Loaded {len(all_recs)} recommendations with real playtime & dates "
+                f"across {len(per_game_rec_counts)} games into DuckDB."
+            )
 
     conn.close()
     print("[ETL] Complete!")
@@ -358,11 +436,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run Steam Kaggle ETL pipeline.")
     parser.add_argument("--games-csv", type=Path, default=None)
     parser.add_argument("--reviews-csv", type=Path, default=None)
+    parser.add_argument("--recommendations-csv", type=Path, default=None)
     parser.add_argument("--download", action="store_true", help="Download games via kagglehub")
     parser.add_argument("--max-games", type=int, default=3000)
     parser.add_argument("--max-reviews", type=int, default=20000)
+    parser.add_argument("--max-recommendations", type=int, default=60000)
     parser.add_argument("--skip-neo4j", action="store_true")
     parser.add_argument("--skip-chroma", action="store_true")
+    parser.add_argument("--skip-reviews", action="store_true")
     args = parser.parse_args()
 
     games_path = args.games_csv
@@ -376,16 +457,23 @@ if __name__ == "__main__":
             )
         games_path = default_csvs[0]
 
-    reviews_path = args.reviews_csv
-    if reviews_path is None:
+    reviews_path = None if args.skip_reviews else args.reviews_csv
+    if not args.skip_reviews and reviews_path is None:
         rev_csvs = list(settings.raw_data_dir.glob("*review*.csv"))
         reviews_path = rev_csvs[0] if rev_csvs else None
+
+    recs_path = args.recommendations_csv
+    if recs_path is None:
+        rec_csvs = list(settings.raw_data_dir.glob("*recommendation*.csv"))
+        recs_path = rec_csvs[0] if rec_csvs else None
 
     run_etl(
         games_csv=games_path,
         reviews_csv=reviews_path,
+        recommendations_csv=recs_path,
         max_games=args.max_games,
         max_reviews=args.max_reviews,
+        max_recommendations=args.max_recommendations,
         load_neo4j=not args.skip_neo4j,
         load_chroma=not args.skip_chroma,
     )
