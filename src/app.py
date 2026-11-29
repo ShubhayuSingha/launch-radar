@@ -39,12 +39,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-PRESETS = {
-    "Co-op Roguelike": "We want to build a $20 Co-op Roguelike. Is it feasible, and why do similar games fail?",
-    "Call of Duty Drops": "Analyze Call of Duty (app_id 1938090): check its playtime cliff, monthly sentiment drops, recent patch notes/news, and what players complain about.",
-    "Hades II Live": "Analyze Hades II (app_id 1145350) using live Steam data and recent patch notes, and compare it to Hades.",
-}
-
 if "query_text" not in st.session_state:
     st.session_state.query_text = ""
 if "last_output" not in st.session_state:
@@ -62,8 +56,8 @@ with h_right:
         unsafe_allow_html=True,
     )
 
-# Single-line search bar + preset triggers
-s_col, b_col = st.columns([6, 1])
+# Single-line search bar + Run + Help
+s_col, b_col, help_col = st.columns([6, 1, 0.8])
 query_input = s_col.text_input(
     "Prompt",
     value=st.session_state.query_text,
@@ -71,14 +65,33 @@ query_input = s_col.text_input(
     label_visibility="collapsed",
 )
 run_clicked = b_col.button("Run", type="primary", use_container_width=True)
+with help_col:
+    with st.popover("Help", use_container_width=True):
+        st.markdown("**How to Use LaunchRadar**")
+        st.markdown(
+            "Type any question about a Steam genre combination, pricing tier, or specific game "
+            "and click **Run**. The agent queries **Neo4j**, **DuckDB**, **ChromaDB**, and the "
+            "**Live Steam API** to build a verified report."
+        )
+        st.markdown("**What Each Section Means**")
+        st.markdown(
+            "- **Verdict & Median Price:** Feasibility and market benchmarks ranked by **Bayesian Score** "
+            "(smooths small-sample games so 3-review titles don't outrank major hits).\n"
+            "- **Playtime Cliff (`<2h` to `30h+`):** Compares Steam's `<2h` refund window against `30h+` "
+            "veteran retention. Low `<2h` = crashes/onboarding friction; low `30h+` = endgame drop-off.\n"
+            "- **Competitor Benchmarks:** Top matching games with review volume and Bayesian %.\n"
+            "- **Do / Don't & Cited Quotes:** Actionable guidance backed by real player reviews.\n"
+            "- **Agent Execution Trace:** Exact tool calls made and **Grounding Verification** status."
+        )
+        st.markdown("**Example Prompts**")
+        st.code(
+            "Can I combine Roguelike and Open World? What are the dos and don'ts?\n"
+            "Analyze Call of Duty (app_id 1938090): check playtime cliff and sentiment drops.\n"
+            "Analyze Hades II (app_id 1145350) using live Steam data and compare to Hades.",
+            language="text",
+        )
 
-p_cols = st.columns([1.2, 1.3, 1.1, 4])
-triggered_preset = None
-for idx, (label, prompt) in enumerate(PRESETS.items()):
-    if p_cols[idx].button(label, use_container_width=True):
-        triggered_preset = prompt
-
-active_query = triggered_preset or (query_input.strip() if run_clicked else None)
+active_query = query_input.strip() if run_clicked else None
 
 if active_query:
     st.session_state.query_text = active_query
